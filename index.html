@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3달 하체 탈출 챌린지 앱</title>
+    <style>
+        :root {
+            --bg-color: #eef2f5; /* 살짝 푸른빛이 도는 회색 */
+            --text-color: #333;
+            --btn-red: #ff4d4d;
+            --btn-green: #2ecc71;
+            --btn-yellow: #f1c40f;
+            --btn-pink: #ff6b81;
+            --btn-blue: #3498db;
+            --btn-orange: #e67e22;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            font-family: 'Malgun Gothic', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            color: var(--text-color);
+        }
+
+        .container {
+            width: 90%;
+            max-width: 400px;
+            background: white;
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.05);
+            text-align: center;
+        }
+
+        h1 { font-size: 24px; margin-bottom: 10px; color: #475569; }
+        .day-info { font-size: 18px; font-weight: bold; margin-bottom: 15px; color: #64748b; }
+        
+        button {
+            width: 100%;
+            padding: 15px;
+            margin: 10px 0;
+            border: none;
+            border-radius: 12px;
+            font-size: 18px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+            transition: transform 0.1s, opacity 0.3s;
+        }
+        button:active { transform: scale(0.98); }
+        button:disabled { opacity: 0.5; cursor: not-allowed; background-color: #cbd5e1 !important; color: #94a3b8; }
+
+        .btn-red { background-color: var(--btn-red); }
+        .btn-green { background-color: var(--btn-green); }
+        .btn-yellow { background-color: var(--btn-yellow); }
+        .btn-pink { background-color: var(--btn-pink); }
+        .btn-blue { background-color: var(--btn-blue); }
+        .btn-orange { background-color: var(--btn-orange); }
+        .btn-gray { background-color: #64748b; }
+
+        /* 화면 전환용 클래스 */
+        .screen { display: none; }
+        .screen.active { display: block; }
+
+        /* 타이머 및 운동 화면 꾸미기 */
+        .timer-display { font-size: 48px; font-weight: bold; margin: 30px 0; color: #1e293b; font-variant-numeric: tabular-nums; }
+        .exercise-title { font-size: 28px; color: #2563eb; margin-bottom: 20px; font-weight: 800; }
+        .status-msg { font-size: 16px; color: #64748b; margin-top: 10px; min-height: 24px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div id="start-screen" class="screen active">
+            <h1 id="main-title">하체 챌린지</h1>
+            
+            <div id="stage1-group">
+                <div id="stage1-day" class="day-info">1일차</div>
+                <button id="btn-stage1" class="btn-red" onclick="startExercise('stage1')">운동 시작</button>
+            </div>
+
+            <div id="stage2-group" style="display:none;">
+                <div id="stage2-lunge-day" class="day-info">1일차</div>
+                <button id="btn-lunge" class="btn-green" onclick="startExercise('lunge')">맨몸 런지 화면</button>
+                
+                <div id="stage2-stairs-day" class="day-info" style="margin-top:15px;">1일차</div>
+                <button id="btn-stairs" class="btn-yellow" onclick="startExercise('stairs')">계단오르기!</button>
+            </div>
+
+            <div id="stage3-group" style="display:none;">
+                <div id="stage3-pink-day" class="day-info">1일차</div>
+                <button id="btn-pink" class="btn-pink" onclick="startExercise('pink')">핑크 코스 (20분)</button>
+                
+                <div id="stage3-blue-day" class="day-info" style="margin-top:15px;">1일차</div>
+                <button id="btn-blue" class="btn-blue" onclick="startExercise('blue')">파랑 코스 (30분)</button>
+
+                <div id="stage3-orange-day" class="day-info" style="margin-top:15px;">1일차</div>
+                <button id="btn-orange" class="btn-orange" onclick="startExercise('orange')">주황 코스 (6분)</button>
+            </div>
+        </div>
+
+        <div id="exercise-screen" class="screen">
+            <div id="ex-title" class="exercise-title">운동 중</div>
+            <div id="timer" class="timer-display">30:00</div>
+            <div id="status" class="status-msg"></div>
+            <button id="btn-return" class="btn-gray" style="display:none;" onclick="finishStairs()">시작화면으로 돌아가기</button>
+        </div>
+    </div>
+
+    <script>
+        // --- 데이터 저장 및 상태 관리 ---
+        let state = {
+            stage1Day: 1,
+            lungeDay: 1,
+            stairsDay: 1,
+            pinkDay: 1,
+            blueDay: 1,
+            orangeDay: 1,
+            lockUntil: {} // 버튼별 금지 시간 저장
+        };
+
+        // 로컬 스토리지에서 데이터 불러오기
+        if(localStorage.getItem('workout_challenge_state')) {
+            state = JSON.parse(localStorage.getItem('workout_challenge_state'));
+        }
+
+        let timerInterval = null;
+        let currentMode = '';
+        let totalSeconds = 0;
+
+        // 오디오 컨텍스트 (알림음용)
+        let audioCtx = null;
+        function playBeep(duration, frequency, type="sine") {
+            try {
+                if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                let osc = audioCtx.createOscillator();
+                let gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.value = frequency;
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + (duration/1000));
+            } catch(e) { console.log("오디오 재생 불가"); }
+        }
+
+        // 진동 패턴 발생 함수
+        function vibrate(ms) {
+            if (navigator.vibrate) {
+                navigator.vibrate(ms);
+            }
+        }
+
+        function saveState() {
+            localStorage.setItem('workout_challenge_state', JSON.stringify(state));
+            updateMainScreen();
+        }
+
+        // 주말 판별 (토:6, 일:0)
+        function isWeekend() {
+            let day = new Date().getDay();
+            return day === 0 || day === 6;
+        }
+
+        // 다음날 낮 12시 타임스탬프 계산
+        function getNext12PM() {
+            let now = new Date();
+            let target = new Date();
+            target.setHours(12, 0, 0, 0);
+            if (now.getHours() >= 12) {
+                target.setDate(now.getDate() + 1);
+            }
+            return target.getTime();
+        }
+
+        // 버튼 잠금 여부 확인
+        function isLocked(buttonKey) {
+            if (!state.lockUntil || !state.lockUntil[buttonKey]) return false;
+            return new Date().getTime() < state.lockUntil[buttonKey];
+        }
+
+        // 메인 화면 UI 업데이트 (단계 전환, 주말 체크, 잠금 처리)
+        function updateMainScreen() {
+            const weekend = isWeekend();
+            const now = new Date().getTime();
+
+            // 단계 판별 기준
+            const isStage3 = (state.lungeDay > 30 && state.stairsDay > 30);
+            const isStage2 = (state.stage1Day > 30) && !isStage3;
+
+            // 그룹 노출 설정
+            document.getElementById('stage1-group').style.display = (!isStage2 && !isStage3) ? 'block' : 'none';
+            document.getElementById('stage2-group').style.display = isStage2 ? 'block' : 'none';
+            document.getElementById('stage3-group').style.display = isStage3 ? 'block' : 'none';
+
+            // 1단계 UI
+            if (weekend) {
+                document.getElementById('stage1-day').innerText = "쉬는날";
+                document.getElementById('btn-stage1').innerText = "쉬는날";
+                document.getElementById('btn-stage1').disabled = true;
+            } else {
+                document.getElementById('stage1-day').innerText = state.stage1Day + "일차";
+                document.getElementById('btn-stage1').innerText = "운동 시작";
+                document.getElementById('btn-stage1').disabled = isLocked('stage1');
+            }
+
+            // 2단계 UI
+            if (weekend) {
+                document.getElementById('stage2-lunge-day').innerText = "쉬는날";
+                document.getElementById('btn-lunge').innerText = "쉬는날";
+                document.getElementById('btn-lunge').disabled = true;
+                
+                document.getElementById('stage2-stairs-day').innerText = "쉬는날";
+                document.getElementById('btn-stairs').innerText = "쉬는날";
+                document.getElementById('btn-stairs').disabled = true;
+            } else {
+                document.getElementById('stage2-lunge-day').innerText = state.lungeDay + "일차";
+                document.getElementById('btn-lunge').innerText = "맨몸 런지 시작";
+                document.getElementById('btn-lunge').disabled = isLocked('lunge');
+
+                document.getElementById('stage2-stairs-day').innerText = state.stairsDay + "일차";
+                document.getElementById('btn-stairs').innerText = "계단오르기!";
+                document.getElementById('btn-stairs').disabled = isLocked('stairs');
+            }
+
+            // 3단계 UI
+            const stage3Buttons = [
+                { id: 'btn-pink', text: '핑크 코스 (20분)', dayId: 'stage3-pink-day', val: state.pinkDay, key: 'pink' },
+                { id: 'btn-blue', text: '파랑 코스 (30분)', dayId: 'stage3-blue-day', val: state.blueDay, key: 'blue' },
+                { id: 'btn-orange', text: '주황 코스 (6분)', dayId: 'stage3-orange-day', val: state.orangeDay, key: 'orange' }
+            ];
+
+            stage3Buttons.forEach(b => {
+                if (weekend) {
+                    document.getElementById(b.dayId).innerText = "쉬는날";
+                    document.getElementById(b.id).innerText = "쉬는날";
+                    document.getElementById(b.id).disabled = true;
+                } else {
+                    document.getElementById(b.dayId).innerText = b.val + "일차";
+                    document.getElementById(b.id).innerText = b.text;
+                    document.getElementById(b.id).disabled = isLocked(b.key);
+                }
+            });
+        }
+
+        // 운동 시작 버튼 누를 때 화면 전환 및 타이머 세팅
+        function startExercise(mode) {
+            // 오디오 컨텍스트 활성화 유도
+            if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            
+            currentMode = mode;
+            document.getElementById('start-screen').classList.remove('active');
+            document.getElementById('exercise-screen').classList.add('active');
+            document.getElementById('btn-return').style.display = 'none';
+            document.getElementById('status').innerText = '';
+
+            // 모드별 타이머 시간 설정 (초 단위)
+            if (mode === 'stage1' || mode === 'lunge' || mode === 'blue') totalSeconds = 30 * 60;
+            else if (mode === 'stairs') totalSeconds = 30 * 60; 
+            else if (mode === 'pink') totalSeconds = 20 * 60;
+            else if (mode === 'orange') totalSeconds = 6 * 60;
+
+            // 타이머 화면 제목 꾸미기
+            let titleText = "화이팅!";
+            if(mode==='stage1') titleText = "1단계 전신 유산소";
+            if(mode==='lunge') titleText = "맨몸 런지 코스";
+            if(mode==='stairs') titleText = "계단오르기!";
+            if(mode==='pink') titleText = "핑크 디톡스";
+            if(mode==='blue') titleText = "파랑 파워";
+            if(mode==='orange') titleText = "주황 부스터";
+            document.getElementById('ex-title').innerText = titleText;
+
+            updateTimerDisplay();
+
+            // 타이머 구동
+            let startPassedSeconds = 0; 
+            let initialTotal = totalSeconds;
+
+            timerInterval = setInterval(() => {
+                totalSeconds--;
+                startPassedSeconds = initialTotal - totalSeconds;
+                updateTimerDisplay();
+
+                // 모드별 내부 알림음/진동 로직 처리
+                handleTimerRules(mode, startPassedSeconds, totalSeconds);
+
+                if (totalSeconds <= 0) {
+                    clearInterval(timerInterval);
+                    onTimerComplete(mode);
+                }
+            }, 1000);
+        }
+
+        function updateTimerDisplay() {
+            let m = Math.floor(totalSeconds / 60);
+            let s = totalSeconds % 60;
+            document.getElementById('timer').innerText = 
+                `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+
+        // 인터벌 알림음 및 진동 규칙 정의
+        function handleTimerRules(mode, passedSec, remainSec) {
+            // 1) 1단계 & 런지 모드: 2분에 한번, 그 후 1분에 한번 번갈아 울림 (총 3분 사이클)
+            if (mode === 'stage1' || mode === 'lunge
